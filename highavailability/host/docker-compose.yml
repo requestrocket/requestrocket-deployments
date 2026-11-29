@@ -1,0 +1,77 @@
+# One host in a high-availability deployment.
+# Copy this directory onto every server. Each server runs its own Traefik,
+# its own mongod (a replica set member), and one data plane container.
+# Blue-green updates stay on this host. The load balancer in front of the
+# hosts is yours.
+
+networks:
+  dataplane-net:
+    name: ${DOCKER_NETWORK:-dataplane-net}
+    driver: bridge
+
+volumes:
+  mongo-data:
+
+secrets:
+  private_key:
+    file: ./secrets/private_key.pem
+  api_key:
+    file: ./secrets/api_key
+
+services:
+  traefik:
+    image: traefik:v3
+    container_name: ${TRAEFIK_CONTAINER:-traefik}
+    restart: unless-stopped
+    ports:
+      - "${TRAEFIK_PORT:-80}:80"
+    environment:
+      TRAEFIK_PROVIDERS_DOCKER_NETWORK: ${DOCKER_NETWORK:-dataplane-net}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./traefik/traefik.yml:/etc/traefik/traefik.yml:ro
+    networks:
+      - dataplane-net
+
+  mongo:
+    image: mongo:7
+    container_name: ${MONGO_CONTAINER:-mongo}
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo-data:/data/db
+    networks:
+      - dataplane-net
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+
+  data-plane:
+    image: ${IMAGE_REPO:-ghcr.io/requestrocket/data-plane}:${IMAGE_TAG:-latest}
+    container_name: ${DATA_PLANE_CONTAINER:-data-plane}
+    restart: unless-stopped
+    depends_on:
+      - mongo
+      - traefik
+    volumes:
+      - ./config.json:/app/config.json:ro
+    secrets:
+      - private_key
+      - api_key
+    networks:
+      - dataplane-net
+    expose:
+      - "3000"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.data-plane.rule=PathPrefix(`/`)"
+      - "traefik.http.routers.data-plane.entrypoints=web"
+      - "traefik.http.services.data-plane.loadbalancer.server.port=3000"
+      - "traefik.http.services.data-plane.loadbalancer.healthcheck.path=/health"
+      - "traefik.http.services.data-plane.loadbalancer.healthcheck.interval=10s"
+      - "traefik.http.services.data-plane.loadbalancer.healthcheck.timeout=3s"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s

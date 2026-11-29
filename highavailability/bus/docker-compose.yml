@@ -1,0 +1,16 @@
+# Redis message bus. Run this once, on a host every data plane can reach.
+# Publish 6379 only on the private network. The load balancer is not here:
+# that is your infrastructure, in front of each host's Traefik.
+
+services:
+  redis-bus:
+    image: redis:7-alpine
+    container_name: requestrocket-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3

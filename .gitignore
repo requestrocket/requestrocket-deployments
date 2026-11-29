@@ -1,2 +1,7 @@
 config.json
 secrets/
+bus.env
+.env
+docker-compose.override.yml
+highavailability/host-2/
+highavailability/testing/nginx.conf

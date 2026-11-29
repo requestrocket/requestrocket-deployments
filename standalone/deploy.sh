@@ -47,13 +47,19 @@ detect_active_slot() {
 load_image_tag() {
   if [ -n "${IMAGE_TAG:-}" ]; then
     export IMAGE_TAG
-    return
+  else
+    if [ -f config.json ] && command -v jq >/dev/null 2>&1; then
+      IMAGE_TAG="$(jq -r '.imageTag // "latest"' config.json)"
+    fi
+    IMAGE_TAG="${IMAGE_TAG:-latest}"
+    export IMAGE_TAG
   fi
-  if [ -f config.json ] && command -v jq >/dev/null 2>&1; then
-    IMAGE_TAG="$(jq -r '.imageTag // "latest"' config.json)"
+
+  if [ -z "${IMAGE_REPO:-}" ] && [ -f config.json ] && command -v jq >/dev/null 2>&1; then
+    IMAGE_REPO="$(jq -r '.imageRepo // "ghcr.io/requestrocket/data-plane"' config.json)"
   fi
-  IMAGE_TAG="${IMAGE_TAG:-latest}"
-  export IMAGE_TAG
+  IMAGE_REPO="${IMAGE_REPO:-ghcr.io/requestrocket/data-plane}"
+  export IMAGE_REPO
 }
 
 main() {

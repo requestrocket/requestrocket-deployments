@@ -1,0 +1,12 @@
+{
+  "controlPlaneBase": "https://api.requestrocket.com",
+  "clientId": "replace-with-your-client-id",
+  "deploymentId": "replace-with-your-deployment-id",
+  "instanceNumber": 0,
+  "publicUrl": "https://host-1.internal.example.com",
+  "pollIntervalMs": 30000,
+  "mongodbUri": "mongodb://host-1.internal.example.com:27017,host-2.internal.example.com:27017/dataplane?replicaSet=rs0",
+  "port": 3000,
+  "nodeEnv": "production",
+  "imageTag": "latest"
+}

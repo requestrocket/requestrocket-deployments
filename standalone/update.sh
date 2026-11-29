@@ -4,7 +4,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 LOCK_FILE="/tmp/requestrocket-update.lock"
-IMAGE_REPO="ghcr.io/requestrocket/data-plane"
+if [ -z "${IMAGE_REPO:-}" ] && [ -f config.json ] && command -v jq >/dev/null 2>&1; then
+  IMAGE_REPO="$(jq -r '.imageRepo // "ghcr.io/requestrocket/data-plane"' config.json)"
+fi
+IMAGE_REPO="${IMAGE_REPO:-ghcr.io/requestrocket/data-plane}"
 
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
@@ -33,6 +36,7 @@ if [ -z "$IMAGE_TAG" ] || [ "$IMAGE_TAG" = "null" ]; then
   IMAGE_TAG="latest"
 fi
 export IMAGE_TAG
+export IMAGE_REPO
 
 IMAGE="${IMAGE_REPO}:${IMAGE_TAG}"
 echo "Checking ${IMAGE}"

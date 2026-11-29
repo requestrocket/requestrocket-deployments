@@ -37,7 +37,7 @@ services:
       - "27017"
 
   data-plane:
-    image: ghcr.io/requestrocket/data-plane:${IMAGE_TAG:-latest}
+    image: ${IMAGE_REPO:-ghcr.io/requestrocket/data-plane}:${IMAGE_TAG:-latest}
     container_name: data-plane
     restart: unless-stopped
     depends_on:

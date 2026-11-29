@@ -24,7 +24,6 @@ If your network uses an allowlist, add all of the above. The data plane does not
 - Docker and Docker Compose v2 (Docker 23.0 or later)
 - `docker buildx` (bundled since Docker 23.0; used by `update.sh` for digest comparison)
 - `jq`, `flock`, and `timeout` (present on a typical systemd Linux host)
-- The registry username and token RequestRocket sent you
 - An RSA key pair you generate (see below)
 - A deployment created in the RequestRocket app (see below)
 
@@ -77,19 +76,7 @@ You will place a copy of `private_key.pem` in the `secrets/` directory in step 4
 
 ---
 
-## 3. Authenticate to the container registry
-
-```bash
-docker login ghcr.io -u <your-username> -p <token-provided-by-requestrocket>
-```
-
-Automatic updates run when nobody is logged in, including after a reboot. The Docker credential store has to keep this login. Use a [credential helper](https://docs.docker.com/engine/reference/commandline/login/#credential-helpers), or confirm that `~/.docker/config.json` still contains the token after a restart.
-
-If the token expires, the update script logs a manifest error and leaves the running container alone. Log in again and the next hourly check will continue.
-
----
-
-## 4. Configure the deployment
+## 3. Configure the deployment
 
 From the package directory:
 
@@ -142,7 +129,7 @@ In all cases, the private key is read into memory once at startup. It is never l
 
 ---
 
-## 5. Ports and TLS
+## 4. Ports and TLS
 
 By default the package publishes port 80 on the host and Traefik routes that port to the data plane. Callers authenticate with a bearer credential, so do not expose plain HTTP on an untrusted network.
 
@@ -248,7 +235,7 @@ All of these are host-side changes. They survive image auto-updates. See section
 
 ---
 
-## 6. First start
+## 5. First start
 
 ```bash
 export IMAGE_TAG="$(jq -r '.imageTag // "latest"' config.json)"
@@ -264,7 +251,7 @@ A healthy process responds with JSON whose `status` field is `ok`.
 
 ---
 
-## 7. Automatic updates
+## 6. Automatic updates
 
 `update.sh` is the hourly check.
 
@@ -289,7 +276,7 @@ The whole script is limited to 10 minutes. A stuck pull or a stuck deploy is kil
 
 ### Enable it with systemd
 
-Edit `systemd/requestrocket-update.service` and replace `/opt/requestrocket` with the directory you unpacked this package into. Then:
+Edit `systemd/requestrocket-update.service` and replace `/opt/requestrocket/standalone` with the directory you unpacked this package into. Then:
 
 ```bash
 sudo cp systemd/requestrocket-update.service /etc/systemd/system/
@@ -304,12 +291,12 @@ systemctl list-timers requestrocket-update.timer
 Use this on a host that does not run systemd (Alpine, or a Docker Desktop VM you schedule yourself):
 
 ```bash
-0 * * * * cd /opt/requestrocket && timeout 600 ./update.sh >> /var/log/requestrocket-update.log 2>&1
+0 * * * * cd /opt/requestrocket/standalone && timeout 600 ./update.sh >> /var/log/requestrocket-update.log 2>&1
 ```
 
 ---
 
-## 8. Update immediately
+## 7. Update immediately
 
 You do not have to wait for the hour. From the package directory:
 
@@ -328,7 +315,7 @@ chmod +x deploy.sh update.sh
 
 ---
 
-## 9. What the timer updates, and what it does not
+## 8. What the timer updates, and what it does not
 
 The timer replaces the data plane container image. That covers application code: proxy behaviour, authenticators, sync, and dependency updates inside the image.
 
@@ -350,34 +337,28 @@ RequestRocket release notes will say when a host-side reinstall is required.
 
 ---
 
-## 10. Scaling
+## 9. More than one host
 
-All three containers run on one host by default. To give MongoDB more of that host, set a limit on the `mongo` service in `docker-compose.yml` and run `docker compose up -d mongo`.
+This directory runs one data plane on one host. To run one data plane on each of several hosts, with a MongoDB replica set and a message bus, use the [high availability layout](../../highavailability/README.md). Each of those hosts still uses blue-green updates on its own.
 
-To use a database you already run, set `mongodbUri` and remove the `mongo` service from `docker-compose.yml`. Atlas, Amazon DocumentDB, and any other MongoDB-compatible endpoint works. Example:
+A standalone host can use a database you already run. Set `mongodbUri` and remove the `mongo` service from `docker-compose.yml`. Atlas, Amazon DocumentDB, and any other MongoDB-compatible endpoint works. Example:
 
 ```json
 "mongodbUri": "mongodb+srv://user:pass@cluster.example.net/dataplane?retryWrites=true"
 ```
 
-A replica set is the same change with a longer URI:
-
-```json
-"mongodbUri": "mongodb://host1:27017,host2:27017,host3:27017/dataplane?replicaSet=rs0"
-```
-
-The data plane process does not store caller configuration outside MongoDB. Several hosts can point at one database and sit behind your own load balancer. Each host has its own `publicUrl` and its own copy of the secrets. This Compose change is a manual re-deploy, not an image update.
+To give the bundled MongoDB more of this host, set a limit on the `mongo` service in `docker-compose.yml` and run `docker compose up -d mongo`.
 
 ---
 
-## 11. Troubleshooting
+## 10. Troubleshooting
 
 | What you see | What to run |
 |---|---|
 | Health check never returns | `docker logs data-plane` or `docker logs data-plane-blue` / `data-plane-green` |
 | Data plane cannot reach MongoDB | `docker logs mongo` |
 | Callers get no response on port 80 | `docker logs traefik` and `docker compose ps` |
-| Update log says the manifest could not be read | `docker login ghcr.io` again. The token is missing or expired |
+| Update log says the manifest could not be read | Check outbound access to `ghcr.io` |
 | Update log says the pull timed out | Nothing was swapped. The next run retries. Check outbound access to `ghcr.io` |
 | Two data plane containers are serving | The bootstrap container is still up. `docker compose stop data-plane && docker compose rm -f data-plane` |
 
@@ -387,6 +368,6 @@ The control plane record for the deployment shows the version the running image 
 
 ---
 
-## 12. Support
+## 11. Support
 
 Contact RequestRocket support if the host cannot pull the image, the health check stays down, or a release note asks you to reinstall host files you do not have.

@@ -1,6 +1,8 @@
-# RequestRocket data plane
+# RequestRocket data plane — standalone
 
-This repository is the install kit for a self-hosted RequestRocket data plane. Clone it onto the host that will run the deployment, then follow the deployment guide.
+This directory is the single-host install. Traefik, MongoDB, and one data plane container run on the same server. For a data plane on each of several hosts, use the [high availability layout](../highavailability/README.md).
+
+Clone the repository onto the host, work from this directory, and follow the deployment guide.
 
 The data plane authenticates callers, syncs configuration from the RequestRocket control plane, and proxies requests to upstream APIs. The container image is not in this repository. Docker Compose pulls `ghcr.io/requestrocket/data-plane` from the RequestRocket registry. RequestRocket sends the registry username and token separately.
 
@@ -8,21 +10,12 @@ You need a deployment license, a deployment created in the RequestRocket app, an
 
 ## Start here
 
-Install, TLS, automatic updates, and scaling are in [docs/deployment-guide.md](docs/deployment-guide.md).
+Follow one guide from start to finish. Each one contains the full install for that runtime.
 
-| Step | Where to read |
+| Runtime | Guide |
 |---|---|
-| Host requirements | [Prerequisites](docs/deployment-guide.md#1-prerequisites) |
-| Key pair and the deployment record | [Generate a key pair and create a deployment](docs/deployment-guide.md#2-generate-a-key-pair-and-create-a-deployment) |
-| Registry login | [Authenticate to the container registry](docs/deployment-guide.md#3-authenticate-to-the-container-registry) |
-| `config.json` and secrets | [Configure the deployment](docs/deployment-guide.md#4-configure-the-deployment) |
-| Ports and certificates | [Ports and TLS](docs/deployment-guide.md#5-ports-and-tls) |
-| First start | [First start](docs/deployment-guide.md#6-first-start) |
-| Hourly image updates | [Automatic updates](docs/deployment-guide.md#7-automatic-updates) |
-| Deploy without waiting for the timer | [Update immediately](docs/deployment-guide.md#8-update-immediately) |
-| Compose, Traefik, or script changes | [What the timer updates, and what it does not](docs/deployment-guide.md#9-what-the-timer-updates-and-what-it-does-not) |
-| More than one host, or your own database | [Scaling](docs/deployment-guide.md#10-scaling) |
-| Health checks and update failures | [Troubleshooting](docs/deployment-guide.md#11-troubleshooting) |
+| Docker | [docs/docker-deployment-guide.md](docs/docker-deployment-guide.md) |
+| Podman | [docs/podman-deployment-guide.md](docs/podman-deployment-guide.md) |
 
 Copy [config.example.json](config.example.json) to `config.json` and fill in the values from the deployment page. The same template is repeated at [docs/config.example.json](docs/config.example.json). `config.json` and the `secrets/` directory stay on the host. Both are listed in `.gitignore`.
 
@@ -30,7 +23,8 @@ Copy [config.example.json](config.example.json) to `config.json` and fill in the
 
 | Path | Purpose |
 |---|---|
-| [docs/deployment-guide.md](docs/deployment-guide.md) | Installation and operations guide |
+| [docs/docker-deployment-guide.md](docs/docker-deployment-guide.md) | Installation and operations with Docker |
+| [docs/podman-deployment-guide.md](docs/podman-deployment-guide.md) | Installation and operations with rootless Podman |
 | [config.example.json](config.example.json) | Template for `config.json` |
 | [docker-compose.yml](docker-compose.yml) | Traefik, MongoDB, and the first data plane container |
 | [docker-compose.blue.yml](docker-compose.blue.yml), [docker-compose.green.yml](docker-compose.green.yml) | Blue-green slots used by updates |
@@ -39,7 +33,7 @@ Copy [config.example.json](config.example.json) to `config.json` and fill in the
 | [update.sh](update.sh) | Compares the registry digest and runs `deploy.sh` only when the image has changed |
 | [systemd/](systemd/) | Hourly timer for `update.sh`. Edit the paths in the service file before installing it |
 
-`update.sh` replaces the data plane image. A change to the files in this repository is applied by pulling this repository again and following [what the timer does not update](docs/deployment-guide.md#9-what-the-timer-updates-and-what-it-does-not).
+`update.sh` replaces the data plane image. It does not replace the Compose files, Traefik configuration, or the scripts. The guide you followed says which of those to re-apply after a pull.
 
 ## License
 

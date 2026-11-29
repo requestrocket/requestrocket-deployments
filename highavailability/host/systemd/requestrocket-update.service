@@ -1,0 +1,10 @@
+[Unit]
+Description=RequestRocket data plane image update
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Change both paths to this host's copy of highavailability/host.
+WorkingDirectory=/opt/requestrocket/highavailability/host
+ExecStart=/usr/bin/timeout 600 /opt/requestrocket/highavailability/host/update.sh
