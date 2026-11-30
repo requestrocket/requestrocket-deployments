@@ -1,6 +1,9 @@
 config.json
+config.*.json
+!config.example.json
 secrets/
 bus.env
+bus.env.*
 .env
 docker-compose.override.yml
 highavailability/host-2/
