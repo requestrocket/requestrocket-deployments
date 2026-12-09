@@ -1,0 +1,27 @@
+# Traefik dynamic configuration — fallback service.
+#
+# When the data plane container is running, the Docker provider's router
+# handles all traffic (higher auto-calculated priority).  When the container
+# stops, the Docker provider removes its route.  This file provider keeps a
+# permanent low-priority catch-all that returns 503 Service Unavailable so
+# that upstream load balancers see a standard "backend down" signal instead
+# of Traefik's default 404.
+
+http:
+  routers:
+    fallback:
+      rule: "PathPrefix(`/`)"
+      entryPoints:
+        - web
+      service: fallback
+      priority: 1
+
+  services:
+    fallback:
+      loadBalancer:
+        servers:
+          - url: "http://127.0.0.1:1"
+        healthCheck:
+          path: "/"
+          interval: "5s"
+          timeout: "1s"

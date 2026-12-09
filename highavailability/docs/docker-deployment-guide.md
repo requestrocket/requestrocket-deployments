@@ -48,7 +48,7 @@ MongoDB uses about half of available RAM for its cache. At 2 GB total it is func
 | Piece | Where it runs | What it is |
 |---|---|---|
 | Traefik, mongod, data plane | Every data plane server, from `host/` | One instance. Port 80 is what your load balancer calls. Port 27017 is for the replica set |
-| Redis | One private host, from `bus/` | Message bus. Port 6379, reachable by every data plane container |
+| Redis, arbiter, poller | One private host, from `bus/` | Message bus on port 6379, a replica-set arbiter on port 27019, and a poller that checks both in to RequestRocket |
 | Load balancer | Your infrastructure | Round-robin (or equivalent) to each host's port 80 |
 | Control plane | RequestRocket | One deployment record, one token per instance, one bus token |
 
@@ -178,27 +178,18 @@ A healthy process responds with JSON whose `status` field is `ok`. The first con
 
 `IMAGE_TAG` has to be set for this first Compose command, because Compose does not read `config.json` itself. Later runs of `deploy.sh` and `update.sh` read `imageTag` from `config.json`.
 
-### Step 4 — Start Redis
+### Step 4 — Deploy the bus
 
-On the Redis host, from `bus/`:
+Copy `bus/` onto one private host that every data plane can reach. That host needs outbound HTTPS to the control plane. Keep port 6379 on the private network. The arbiter is published on 27019.
 
-```bash
-docker compose up -d
-```
-
-Keep port 6379 on the private network. Pick a hostname the data plane containers can resolve, for example `redis.internal.example.com`.
-
-### Step 5 — Register the bus
-
-Still on the Redis host, from `bus/`:
+1. Fill in the env file and the bus token before Compose starts. The poller and `register-bus.sh` both read these files. The token is mounted into the poller as a Docker secret at `/run/secrets/api_key`. It is not an environment variable.
 
 ```bash
+cd bus
 cp bus.env.example bus.env
 mkdir -p secrets
 echo -n "the-bus-token" > secrets/api_key
 chmod 600 secrets/api_key bus.env
-chmod +x register-bus.sh
-./register-bus.sh
 ```
 
 `bus.env` needs:
@@ -208,9 +199,39 @@ chmod +x register-bus.sh
 | `CONTROL_PLANE` | Same base URL as `controlPlaneBase`, such as `https://api.requestrocket.com` |
 | `CLIENT_ID` | Your RequestRocket client ID |
 | `DEPLOYMENT_ID` | The deployment ID |
-| `REDIS_URL` | The Redis URL from step 4, such as `redis://redis.internal.example.com:6379` |
+| `REDIS_URL` | A Redis URL the data plane containers can resolve, such as `redis://redis.internal.example.com:6379` |
 
-Each data plane receives that URL on the next sync and connects. In the app, both instances show the bus as connected after that sync. Run `register-bus.sh` again if the Redis address changes. The bus token is read from `bus/secrets/api_key` by this script. It is not a data plane container secret.
+2. Put that Redis hostname in DNS that the data plane containers use, then set the same name as `REDIS_URL`. A name that only resolves on the bus host is not enough. Section 2 already requires this for the replica set hostnames. The Redis hostname works the same way.
+
+3. Start Redis, the arbiter, and the poller:
+
+```bash
+docker compose up -d
+```
+
+The poller retries until `bus.env` and the secret are present. Compose itself requires both files to exist before this command.
+
+4. Add the arbiter to replica set `rs0`. Compose starts the process. It does not join the set. On the current primary, from `replica-set/`:
+
+```bash
+chmod +x add-arbiter.sh
+./add-arbiter.sh bus-host.internal:27019
+```
+
+Use the hostname the data plane containers already use for that host, and port 27019.
+
+### Step 5 — Register the bus
+
+Still on the Redis host, from `bus/`:
+
+```bash
+chmod +x register-bus.sh
+./register-bus.sh
+```
+
+That records the Redis URL. Run it again only when the Redis address changes. The poller keeps checking in after that.
+
+Each data plane receives the URL on its next sync and connects. In the app, the Message Bus chip counts how many hosts are connected. A second chip shows the poller: Healthy, Unhealthy with the reason, or Not reporting when the poller has stopped checking in. The bus token is read from `bus/secrets/api_key`. It is not a data plane container secret.
 
 ---
 
@@ -259,7 +280,7 @@ The script is limited to 10 minutes. A stuck pull or a stuck deploy is killed, a
 | New container health check | about 60 seconds | New container is removed. Previous container keeps serving |
 | Whole script | 600 seconds | Process is killed and the lock releases |
 
-Edit `host/systemd/requestrocket-update.service` if this host's directory is not `/opt/requestrocket/highavailability/host`. Then, on each data plane host:
+The unit contract, including what each host has to match, is in [host/systemd/README.md](../host/systemd/README.md). Edit `host/systemd/requestrocket-update.service` if this host's directory is not `/opt/requestrocket/highavailability/host`. Then, on each data plane host, from `host/`:
 
 ```bash
 sudo cp systemd/requestrocket-update.service /etc/systemd/system/
@@ -322,7 +343,10 @@ The existing hosts keep serving through steps 1 to 5. The bus URL is already reg
 | `add-member.sh` refuses to run | Run it on the primary, not a secondary |
 | Data plane cannot reach MongoDB | The replica set hostnames do not resolve inside the container, or TCP 27017 is not open between the hosts. `docker logs mongo` |
 | Only one instance appears in the app | The hosts are using the same token, or the second host has not completed a sync |
-| Bus stays "not connected" | `REDIS_URL` is not reachable from inside the data plane container, or `register-bus.sh` has not been run since the address changed |
+| Bus stays "not connected" | `REDIS_URL` does not resolve inside the data plane container, port 6379 is closed, or `register-bus.sh` has not been run since the address changed |
+| Arbiter is running but the replica set still has two members | Compose started the process and `add-arbiter.sh` has not been run on the primary |
+| Bus host chip says Unhealthy | The poller checked in. The reason names Redis, the arbiter, or both |
+| Bus host chip says Not reporting | The poller or its host stopped checking in. Redis may still be up |
 | Update log says the manifest could not be read | Check outbound access to `ghcr.io` |
 | One host is down | The load balancer should skip it. The replica set still has the other member. Restore the host. Do not run `init-replica-set.sh` again |
 | Two data plane containers are serving on one host | The bootstrap container is still up. `docker compose stop data-plane && docker compose rm -f data-plane` |

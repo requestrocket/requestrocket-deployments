@@ -350,7 +350,7 @@ The whole script is limited to 10 minutes. A stuck pull or a stuck deploy is kil
 
 ### Enable it with systemd
 
-Because the data plane runs rootless, the timer is a **user** unit.
+Because the data plane runs rootless, the timer is a **user** unit. The shipped files and the host assumptions behind them are in [systemd/README.md](../systemd/README.md).
 
 In `systemd/requestrocket-update.service`, change `After=` and `Requires=` from `docker.service` to `podman.socket`. Replace `/opt/requestrocket/standalone` if this package lives somewhere else. Then:
 

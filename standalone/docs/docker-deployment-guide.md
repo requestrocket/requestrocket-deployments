@@ -276,7 +276,7 @@ The whole script is limited to 10 minutes. A stuck pull or a stuck deploy is kil
 
 ### Enable it with systemd
 
-Edit `systemd/requestrocket-update.service` and replace `/opt/requestrocket/standalone` with the directory you unpacked this package into. Then:
+The unit contract, including what the host has to match, is in [systemd/README.md](../systemd/README.md). Edit `systemd/requestrocket-update.service` and replace `/opt/requestrocket/standalone` with the directory you unpacked this package into. Then:
 
 ```bash
 sudo cp systemd/requestrocket-update.service /etc/systemd/system/

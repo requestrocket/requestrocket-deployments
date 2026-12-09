@@ -74,7 +74,7 @@ MongoDB uses about half of available RAM for its cache. At 2 GB total it is func
 | Piece | Where it runs | What it is |
 |---|---|---|
 | Traefik, mongod, data plane | Every data plane server, from `host/` | One instance. Port 8080 is what your load balancer calls. Port 27017 is for the replica set |
-| Redis | One private host, from `bus/` | Message bus. Port 6379, reachable by every data plane container |
+| Redis, arbiter, poller | One private host, from `bus/` | Message bus on port 6379, a replica-set arbiter on port 27019, and a poller that checks both in to RequestRocket |
 | Load balancer | Your infrastructure | Round-robin (or equivalent) to each host's port 8080 |
 | Control plane | RequestRocket | One deployment record, one token per instance, one bus token |
 
@@ -271,27 +271,18 @@ A healthy process responds with JSON whose `status` field is `ok`. The first con
 
 Podman can report the container as `starting` while it is already serving. If curl succeeds, the process is healthy. The status catches up after the probe cycle, which can take about 45 seconds.
 
-### Step 4 — Start Redis
+### Step 4 — Deploy the bus
 
-On the Redis host, from `bus/`:
+Copy `bus/` onto one private host that every data plane can reach. That host needs outbound HTTPS to the control plane. Keep port 6379 on the private network. The arbiter is published on 27019.
 
-```bash
-podman-compose up -d
-```
-
-Keep port 6379 on the private network. The hostname is the one from section 2, for example `redis.internal.example.com`.
-
-### Step 5 — Register the bus
-
-Still on the Redis host, from `bus/`. This script uses curl. It does not call Podman or Docker.
+1. Fill in the env file and the bus token before Compose starts. The poller and `register-bus.sh` both read these files. The token is mounted into the poller at `/run/secrets/api_key`. It is not an environment variable.
 
 ```bash
+cd bus
 cp bus.env.example bus.env
 mkdir -p secrets
 echo -n "the-bus-token" > secrets/api_key
 chmod 600 secrets/api_key bus.env
-chmod +x register-bus.sh
-./register-bus.sh
 ```
 
 `bus.env` needs:
@@ -301,9 +292,39 @@ chmod +x register-bus.sh
 | `CONTROL_PLANE` | Same base URL as `controlPlaneBase`, such as `https://api.requestrocket.com` |
 | `CLIENT_ID` | Your RequestRocket client ID |
 | `DEPLOYMENT_ID` | The deployment ID |
-| `REDIS_URL` | The Redis URL from step 4, such as `redis://redis.internal.example.com:6379` |
+| `REDIS_URL` | A Redis URL the data plane containers can resolve, such as `redis://redis.internal.example.com:6379` |
 
-Each data plane receives that URL on the next sync and connects. In the app, both instances show the bus as connected after that sync. Run `register-bus.sh` again if the Redis address changes. The bus token is read from `bus/secrets/api_key` by this script. A container secret on the data plane does not cover it.
+2. Put that Redis hostname in DNS that the data plane containers use, then set the same name as `REDIS_URL`. A name that only resolves on the bus host is not enough. `aardvark-dns` does not supply it. Section 2 already requires real DNS for the replica set hostnames. The Redis hostname works the same way.
+
+3. Start Redis, the arbiter, and the poller:
+
+```bash
+podman-compose up -d
+```
+
+The poller retries until `bus.env` and the secret are present. Compose itself requires both files to exist before this command.
+
+4. Add the arbiter to replica set `rs0`. Compose starts the process. It does not join the set. `add-arbiter.sh` calls `docker`, the same way the other replica set scripts do. In your copy, replace `docker` with `podman`, then run it on the current primary from `replica-set/`:
+
+```bash
+chmod +x add-arbiter.sh
+./add-arbiter.sh bus-host.internal:27019
+```
+
+Use the hostname the data plane containers already use for that host, and port 27019.
+
+### Step 5 — Register the bus
+
+Still on the Redis host, from `bus/`. This script uses curl. It does not call Podman or Docker.
+
+```bash
+chmod +x register-bus.sh
+./register-bus.sh
+```
+
+That records the Redis URL. Run it again only when the Redis address changes. The poller keeps checking in after that.
+
+Each data plane receives the URL on its next sync and connects. In the app, the Message Bus chip counts how many hosts are connected. A second chip shows the poller: Healthy, Unhealthy with the reason, or Not reporting when the poller has stopped checking in. The bus token is read from `bus/secrets/api_key`. A container secret on the data plane does not cover it.
 
 ---
 
@@ -339,7 +360,7 @@ Terminate TLS on this load balancer before callers use it. Nothing in `host/` or
 
 ## 7. Updates
 
-Updates are per host. Each host checks the registry on its own hour and blue-greens only its own data plane. The timer has to be a **user** unit so it runs as the user that owns the containers.
+Updates are per host. Each host checks the registry on its own hour and blue-greens only its own data plane. The timer has to be a **user** unit so it runs as the user that owns the containers. The shipped files and the host assumptions behind them are in [host/systemd/README.md](../host/systemd/README.md).
 
 `update.sh` asks the registry, through `skopeo`, for the digest of `ghcr.io/requestrocket/data-plane:<imageTag>`. When the running container already has that digest, it exits. When it does not, it pulls the image and runs `deploy.sh`, which starts the idle slot, waits until it is healthy, then stops the old slot. Traefik follows the healthy container. MongoDB and Redis are not restarted. A failed health check removes the new container and leaves the previous one in place.
 
@@ -431,6 +452,9 @@ The existing hosts keep serving through steps 1 to 6. The bus URL is already reg
 | Load balancer marks every host down | It is still checking port 80. Check port 8080 and `GET /health` |
 | Only one instance appears in the app | The hosts are using the same token, or the second host has not completed a sync |
 | Bus stays "not connected" | `REDIS_URL` does not resolve from the data plane containers, port 6379 is closed, or `register-bus.sh` has not been run since the address changed |
+| Arbiter is running but the replica set still has two members | Compose started the process and `add-arbiter.sh` has not been run on the primary |
+| Bus host chip says Unhealthy | The poller checked in. The reason names Redis, the arbiter, or both |
+| Bus host chip says Not reporting | The poller or its host stopped checking in. Redis may still be up |
 | `update.sh` fails at the buildx check | The local copy still calls `docker buildx`. Use the `skopeo` lookup in section 4 |
 | Containers stop after SSH logout | Linger is not enabled. `loginctl enable-linger $(whoami)` |
 | Timer does not fire after logout | The timer was installed as a system unit. Move it to `~/.config/systemd/user/` and enable it with `systemctl --user` |

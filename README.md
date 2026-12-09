@@ -11,6 +11,8 @@ Pick one layout. Both use the same image, the same private key, and the same blu
 
 An existing install that was cloned from the repository root now lives in `standalone/`. Move `config.json` and `secrets/` with those files, and point the update timer at `standalone/`.
 
+The hourly image check is a systemd timer and a one-shot service. The unit files assume Docker Engine as `docker.service`, root's daemon, and a fixed install path. How those units are written, and what has to match on the host, is in [standalone/systemd/README.md](standalone/systemd/README.md) and [highavailability/host/systemd/README.md](highavailability/host/systemd/README.md).
+
 ## License
 
 Use of these files is covered by [LICENSE](LICENSE). The grant is limited to operating a RequestRocket data plane under a current deployment license. The container image is licensed separately.

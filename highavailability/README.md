@@ -18,7 +18,8 @@ Follow one guide from start to finish. Each one contains the full install for th
 | Path | Purpose |
 |---|---|
 | [host/](host/) | Copy onto every data plane server. Traefik, mongod, the data plane, and the blue-green scripts |
-| [bus/](bus/) | Redis, run once where every data plane can reach it |
+| [host/systemd/](host/systemd/README.md) | Hourly timer for that host's `update.sh`, and the host assumptions those units make |
+| [bus/](bus/) | Redis, the replica-set arbiter, and the health poller, run once where every data plane can reach them |
 | [replica-set/](replica-set/) | `init-replica-set.sh` for the first start, `add-member.sh` when a host is added |
 | [docs/docker-deployment-guide.md](docs/docker-deployment-guide.md) | Installation and operations with Docker |
 | [docs/podman-deployment-guide.md](docs/podman-deployment-guide.md) | Installation and operations with rootless Podman |

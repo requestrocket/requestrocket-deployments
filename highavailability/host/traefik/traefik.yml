@@ -9,6 +9,8 @@ providers:
   docker:
     exposedByDefault: false
     network: dataplane-net
+  file:
+    filename: /etc/traefik/dynamic/fallback.yml
 
 log:
   level: INFO

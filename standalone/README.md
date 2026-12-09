@@ -31,7 +31,7 @@ Copy [config.example.json](config.example.json) to `config.json` and fill in the
 | [traefik/traefik.yml](traefik/traefik.yml) | Ingress configuration. Port 80 by default; put TLS in front before production |
 | [deploy.sh](deploy.sh) | Starts the idle slot and cuts over after it is healthy |
 | [update.sh](update.sh) | Compares the registry digest and runs `deploy.sh` only when the image has changed |
-| [systemd/](systemd/) | Hourly timer for `update.sh`. Edit the paths in the service file before installing it |
+| [systemd/](systemd/README.md) | Hourly timer for `update.sh`, and the host assumptions those units make |
 
 `update.sh` replaces the data plane image. It does not replace the Compose files, Traefik configuration, or the scripts. The guide you followed says which of those to re-apply after a pull.
 

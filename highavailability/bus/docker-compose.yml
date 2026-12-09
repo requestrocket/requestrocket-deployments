@@ -1,6 +1,20 @@
-# Redis message bus. Run this once, on a host every data plane can reach.
+# Redis message bus, MongoDB arbiter, and the bus health poller.
+# Run this once, on a host every data plane can reach.
 # Publish 6379 only on the private network. The load balancer is not here:
 # that is your infrastructure, in front of each host's Traefik.
+#
+# The arbiter participates in replica set elections but holds no data.
+# Without it, a 2-member replica set cannot elect a new primary when one
+# data-bearing member goes down — the surviving member stays SECONDARY and
+# the database becomes unavailable. Compose starts the arbiter. It does not
+# join the replica set; run add-arbiter.sh from the current primary.
+#
+# Create bus.env and secrets/api_key before the first `docker compose up`.
+# The poller reads the bus token from the Docker secret, not from an env var.
+
+secrets:
+  api_key:
+    file: ./secrets/api_key
 
 services:
   redis-bus:
@@ -14,3 +28,22 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
+
+  mongo-arbiter:
+    image: mongo:7
+    container_name: requestrocket-mongo-arbiter
+    restart: unless-stopped
+    command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
+    ports:
+      - "27019:27017"
+
+  bus-poller:
+    image: ghcr.io/requestrocket/bus-poller:latest
+    container_name: requestrocket-bus-poller
+    restart: unless-stopped
+    env_file: bus.env
+    secrets:
+      - api_key
+    depends_on:
+      redis-bus:
+        condition: service_healthy
