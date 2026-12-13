@@ -265,7 +265,7 @@ podman-compose up -d
 curl http://localhost:8080/health
 ```
 
-A healthy process responds with JSON whose `status` field is `ok`. The first container is the bootstrap slot. The next update on that host moves it to `data-plane-blue` or `data-plane-green`. Traefik and MongoDB on that host stay up.
+A healthy process responds with JSON whose `status` field is `ok`. A host where MongoDB is disconnected returns HTTP 503 with `"status": "degraded"`. The first container is the bootstrap slot. The next update on that host moves it to `data-plane-blue` or `data-plane-green`. Traefik and MongoDB on that host stay up.
 
 `IMAGE_TAG` has to be set for this first command, because Compose does not read `config.json` itself. Later runs of `deploy.sh` and `update.sh` read `imageTag` from `config.json`.
 
@@ -330,7 +330,7 @@ Each data plane receives the URL on its next sync and connects. In the app, the 
 
 ## 6. Load balancer
 
-Point your load balancer at port 8080 on every data plane host. Health-check `GET /health`. A host that fails that check should be taken out of rotation. Traefik on the remaining hosts keeps serving.
+Point your load balancer at port 8080 on every data plane host. Health-check `GET /health`. A healthy host returns HTTP 200. A host where MongoDB is disconnected returns HTTP 503 with `"status": "degraded"`. When the data plane container is stopped, Traefik's fallback also returns 503. Configure the load balancer to retry on the next host when it receives a 502 or 503.
 
 Callers use the load balancer. Set the **deployment URL** in the RequestRocket app to the HTTPS URL callers use. `publicUrl` on each host stays the address of that host, including port 8080.
 
@@ -338,12 +338,17 @@ A minimal Nginx upstream, for a load balancer you run yourself:
 
 ```nginx
 upstream data_plane {
-    server host-1.internal.example.com:8080;
-    server host-2.internal.example.com:8080;
+    server host-1.internal.example.com:8080 max_fails=2 fail_timeout=10s;
+    server host-2.internal.example.com:8080 max_fails=2 fail_timeout=10s;
 }
 
 server {
     listen 80;
+
+    proxy_connect_timeout 5s;
+    proxy_read_timeout 10s;
+    proxy_next_upstream error timeout http_502 http_503;
+    proxy_next_upstream_tries 2;
 
     location / {
         proxy_pass http://data_plane;
